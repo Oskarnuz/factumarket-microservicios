@@ -1,0 +1,14 @@
+﻿*.gem
+*.rbc
+/.bundle
+/vendor/bundle/
+/log/*
+/tmp/*
+.env
+.env.*
+*.sqlite3
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
