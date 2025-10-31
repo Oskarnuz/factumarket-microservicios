@@ -1,6 +1,5 @@
-﻿version: '3.8'
-
-services:
+﻿services:
+  # Base de datos PostgreSQL (para Clientes y Facturas)
   postgres:
     image: postgres:15
     container_name: factumarket_postgres
@@ -11,7 +10,13 @@ services:
       - POSTGRES_USER=postgres
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
+  # Base de datos MongoDB (para Auditoría)
   mongodb:
     image: mongo:7.0
     container_name: factumarket_mongodb
@@ -22,6 +27,76 @@ services:
       - MONGO_INITDB_ROOT_PASSWORD=mongo123
     volumes:
       - mongodb_data:/data/db
+    healthcheck:
+      test: echo 'db.runCommand("ping").ok' | mongosh localhost:27017/test --quiet
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Microservicio de Clientes (Puerto 3001)
+  clientes-service:
+    build:
+      context: ./clientes-service
+      dockerfile: Dockerfile
+    container_name: factumarket_clientes
+    ports:
+      - "3001:3001"
+    environment:
+      - RAILS_ENV=development
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USERNAME=postgres
+      - DB_PASSWORD=postgres123
+      - PORT=3001
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # volumes:
+    #   - ./clientes-service:/rails
+    command: bash -c "rm -f tmp/pids/server.pid && (bundle exec rails db:create || true) && (bundle exec rails db:migrate || true) && bundle exec rails server -b 0.0.0.0 -p 3001"
+
+  # Microservicio de Facturas (Puerto 3002)
+  facturas-service:
+    build:
+      context: ./facturas-service
+      dockerfile: Dockerfile
+    container_name: factumarket_facturas
+    ports:
+      - "3002:3002"
+    environment:
+      - RAILS_ENV=development
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USERNAME=postgres
+      - DB_PASSWORD=postgres123
+      - PORT=3002
+    depends_on:
+      postgres:
+        condition: service_healthy
+      clientes-service:
+        condition: service_started
+    # volumes:
+    #   - ./facturas-service:/rails
+    command: bash -c "rm -f tmp/pids/server.pid && (bundle exec rails db:create || true) && (bundle exec rails db:migrate || true) && bundle exec rails server -b 0.0.0.0 -p 3002"
+
+  # Microservicio de Auditoría (Puerto 3003)
+  auditoria-service:
+    build:
+      context: ./auditoria-service
+      dockerfile: Dockerfile
+    container_name: factumarket_auditoria
+    ports:
+      - "3003:3003"
+    environment:
+      - RAILS_ENV=development
+      - MONGODB_URI=mongodb://admin:mongo123@mongodb:27017/auditoria_development?authSource=admin
+      - PORT=3003
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    # volumes:
+    #   - ./auditoria-service:/rails
+    command: bash -c "rm -f tmp/pids/server.pid && bundle exec rails server -b 0.0.0.0 -p 3003"
 
 volumes:
   postgres_data:
